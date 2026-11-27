@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f8f5e9">
+<title>叫名字，收朋友！</title>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#f8f5e9;color:#243629;font-family:system-ui,"PingFang TC",sans-serif}
+main{max-width:460px;margin:auto;padding:16px}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+h1{margin:0;font-size:clamp(24px,7vw,34px);letter-spacing:-.045em}
+button{font:inherit;font-weight:750;color:inherit;cursor:pointer;touch-action:manipulation;min-height:44px}
+button:focus-visible,summary:focus-visible{outline:3px solid #83510f;outline-offset:3px}
+#bookButton,.secondary{border:1px solid #c4cabb;border-radius:14px;background:#fffdf5;padding:9px 13px}
+#dots{display:grid;grid-template-columns:repeat(10,1fr);gap:5px;margin-bottom:12px}
+#dots span{background:#e0dfd1;height:7px;border-radius:9px}
+#dots .filled{background:#508463}
+.scene{position:relative;isolation:isolate;overflow:hidden;border-radius:25px;background:linear-gradient(#cdecf2 0 70%,#a6d394 70%);min-height:245px;text-align:center;padding:14px 12px 0}
+.scene:before,.scene:after{content:"";position:absolute;border-radius:50%;z-index:-1}
+.scene:before{width:77%;height:135px;bottom:-75px;left:-16%;background:#c1dfa0;box-shadow:260px -17px #82bc89}
+.scene:after{width:55px;height:55px;background:#fff6bb;top:18px;right:22px}
+h2{margin:0;font-size:23px}
+#portrait{display:block;margin:0 auto;width:min(64%,225px);height:clamp(166px,48vw,220px);object-fit:contain;filter:drop-shadow(0 6px 2px #29462a35)}
+#answer{min-height:38px;margin:0;padding:0 0 7px;font-size:23px;font-weight:800}
+#status{text-align:center;min-height:23px;margin:8px 0;font-size:15px}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.primary{grid-column:1/-1;min-height:62px;border:0;border-radius:17px;background:#24543c;color:white;font-size:22px;box-shadow:0 4px #153e2c}
+.primary:disabled{opacity:.76;box-shadow:none}
+.secondary{min-height:47px}
+details{margin:15px 0 0;color:#465648;font-size:14px}
+summary{width:fit-content;cursor:pointer;padding:8px 0}
+details p{margin:4px 0 9px;line-height:1.5}
+footer{font-size:12px;text-align:center;margin:15px 0;color:#465648}
+a{color:inherit}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:12px 0}
+.tile{min-height:105px;border:1px solid #d4d9cb;border-radius:14px;background:#fffdf5;padding:5px;font-size:15px}
+.tile:disabled{color:#536256;background:#ecece2}
+.tile img{display:block;width:75px;height:75px;object-fit:contain;margin:auto}
+.locked{display:block;font-size:30px}
+#book .secondary{width:100%}
+@media(prefers-reduced-motion:no-preference){
+.scene.celebrate #portrait{animation:bounce .55s ease}
+.scene.celebrate:after{content:"✦ ✧ ✦";color:#8b580c;font-size:28px;width:auto;height:auto;background:none;animation:spark .55s ease}
+@keyframes bounce{40%{transform:translateY(-13px) scale(1.12)}}
+@keyframes spark{from{opacity:0;transform:scale(.5)}to{opacity:1;transform:scale(1)}}
+}
+</style>
+</head>
+<body>
+<main>
+<header><h1>叫名字，收朋友！</h1><button id="bookButton">圖鑑 <span id="count">0／10</span></button></header>
+<div id="dots" aria-hidden="true"></div>
+<section id="game" aria-label="認寶可夢">
+  <div class="scene" id="scene">
+    <h2 id="prompt">牠是誰？</h2>
+    <img id="portrait" alt="這一回合的寶可夢" referrerpolicy="no-referrer">
+    <p id="answer"></p>
+  </div>
+  <p id="status" role="status"></p>
+  <div class="actions">
+    <button id="voice" class="primary">🎙️ 說名字</button>
+    <button id="hint" class="secondary">🔊 聽名字</button>
+    <button id="skip" class="secondary">換一隻 ↪</button>
+    <button id="next" class="primary" hidden>下一隻 →</button>
+  </div>
+  <details id="adult">
+    <summary>大人陪玩</summary>
+    <p>請孩子先說名字。說對了，大人再按下面的按鈕。用麥克風時，語音由瀏覽器的辨識服務處理；本遊戲不儲存錄音。</p>
+    <button id="confirm" class="secondary">孩子說對了，收服！</button>
+  </details>
+</section>
+<section id="book" hidden>
+  <h2 id="bookTitle" tabindex="-1">我的圖鑑</h2>
+  <div id="tiles" class="grid"></div>
+  <button id="back" class="secondary">回去找朋友</button>
+  <button id="restart" class="secondary" hidden>再玩一輪</button>
+</section>
+<footer>非官方認字遊戲・角色圖片來自 <a href="https://www.pokemon.com/us/pokedex">Pokémon 官方圖鑑</a></footer>
+</main>
+<script>
+const friends = [
+  ['025','皮卡丘','匹卡丘','皮卡邱','pikachu'],
+  ['133','伊布','依布','伊步','eevee'],
+  ['004','小火龍','小火龙','charmander'],
+  ['007','傑尼龜','杰尼龟','傑尼歸','squirtle'],
+  ['001','妙蛙種子','妙蛙种子','bulbasaur'],
+  ['039','胖丁','胖叮','jigglypuff'],
+  ['052','喵喵','貓喵','meowth'],
+  ['143','卡比獸','卡比兽','卡比受','snorlax'],
+  ['054','可達鴨','可达鸭','可達呀','psyduck'],
+  ['094','耿鬼','gengar']
+];
+const $ = id => document.getElementById(id);
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const caught = new Set();
+let index = 0;
+let captured = false;
+let recognition;
+const imageUrl = id => 'https://www.pokemon.com/static-assets/content-assets/cms2/img/pokedex/full/' + id + '.png';
+const normalize = text => text.toLowerCase().replace(/[\s\p{P}\p{S}]/gu,'');
+const dots = friends.map(() => $('dots').appendChild(document.createElement('span')));
+function updateProgress() {
+  $('count').textContent = caught.size + '／' + friends.length;
+  dots.forEach((dot,i) => dot.classList.toggle('filled',i < caught.size));
+}
+function speak(name) {
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(name);
+  utterance.lang = 'zh-TW';
+  utterance.rate = .8;
+  speechSynthesis.speak(utterance);
+}
+function stopListening() {
+  const session = recognition;
+  recognition = null;
+  if (session) session.abort();
+  $('voice').disabled = false;
+  $('voice').textContent = '🎙️ 說名字';
+}
+function showFriend() {
+  stopListening();
+  window.speechSynthesis?.cancel();
+  captured = false;
+  $('scene').classList.remove('celebrate');
+  $('portrait').src = imageUrl(friends[index][0]);
+  $('prompt').textContent = '牠是誰？';
+  $('answer').textContent = '';
+  $('status').textContent = Recognition ? '按麥克風，喊出牠的名字！' : '先說名字，請大人在下方幫忙確認。';
+  $('voice').hidden = !Recognition;
+  $('hint').hidden = $('confirm').hidden = false;
+  $('skip').hidden = caught.size === friends.length - 1;
+  $('next').hidden = true;
+  $('adult').open = !Recognition;
+}
+function capture() {
+  if (captured) return;
+  stopListening();
+  captured = true;
+  caught.add(index);
+  updateProgress();
+  $('scene').classList.add('celebrate');
+  $('prompt').textContent = '收服成功！';
+  $('answer').textContent = friends[index][1];
+  $('status').textContent = caught.size === friends.length ? '十位朋友都到齊了！' : '牠加入你的圖鑑了！';
+  $('voice').hidden = $('hint').hidden = $('skip').hidden = $('adult').hidden = true;
+  $('next').textContent = caught.size === friends.length ? '看看我的圖鑑 ✦' : '下一隻 →';
+  $('next').hidden = false;
+  $('next').focus({preventScroll:true});
+  speak(friends[index][1]);
+}
+function listen() {
+  if (!Recognition || captured || recognition) return;
+  window.speechSynthesis?.cancel();
+  const session = new Recognition();
+  session.lang = 'zh-TW';
+  session.maxAlternatives = 5;
+  session.onstart = () => {
+    if (recognition !== session) return;
+    $('voice').textContent = '👂 我在聽！';
+    $('status').textContent = '說出牠的名字吧！';
+  };
+  session.onresult = event => {
+    if (recognition !== session) return;
+    const names = friends[index].slice(1).map(normalize);
+    const heard = Array.from(event.results[event.resultIndex], result => normalize(result.transcript));
+    if (heard.some(text => names.some(name => text === name || ['這是','牠是','它是','我猜是'].some(prefix => text === prefix + name)))) {
+      capture();
+    } else {
+      $('status').textContent = '再試一次，也可以先按「聽名字」。';
+    }
+  };
+  session.onerror = event => {
+    if (recognition !== session) return;
+    const unavailable = ['not-allowed','service-not-allowed','audio-capture','network','language-not-supported'].includes(event.error);
+    $('status').textContent = unavailable ? '語音暫時不能用，請大人幫忙。' : '沒聽清楚，再說一次吧！';
+    if (unavailable) $('adult').open = true;
+  };
+  session.onend = () => {
+    if (recognition !== session) return;
+    if ($('voice').textContent.includes('我在聽') && $('status').textContent === '說出牠的名字吧！') {
+      $('status').textContent = '沒聽清楚，再說一次吧！';
+    }
+    recognition = null;
+    $('voice').disabled = false;
+    $('voice').textContent = '🎙️ 說名字';
+  };
+  recognition = session;
+  $('voice').disabled = true;
+  try {
+    session.start();
+  } catch {
+    stopListening();
+    $('status').textContent = '語音暫時不能用，請大人幫忙。';
+    $('adult').open = true;
+  }
+}
+function advance() {
+  do {
+    index = (index + 1) % friends.length;
+  } while (caught.has(index));
+  $('adult').hidden = false;
+  showFriend();
+}
+function showBook() {
+  stopListening();
+  $('game').hidden = true;
+  $('book').hidden = false;
+  $('back').hidden = caught.size === friends.length;
+  $('restart').hidden = caught.size !== friends.length;
+  $('tiles').replaceChildren(...friends.map(([id,name],i) => {
+    const tile = document.createElement('button');
+    tile.className = 'tile';
+    if (caught.has(i)) {
+      const img = document.createElement('img');
+      img.src = imageUrl(id);
+      img.referrerPolicy = 'no-referrer';
+      img.alt = '';
+      tile.append(img,name);
+      tile.onclick = () => speak(name);
+    } else {
+      const lock = document.createElement('span');
+      lock.className = 'locked';
+      lock.textContent = '☆';
+      tile.append(lock,'還沒遇到');
+      tile.disabled = true;
+    }
+    return tile;
+  }));
+  $('bookTitle').focus({preventScroll:true});
+}
+function backToGame() {
+  $('book').hidden = true;
+  $('game').hidden = false;
+  (captured ? $('next') : $('voice').hidden ? $('hint') : $('voice')).focus({preventScroll:true});
+}
+$('portrait').addEventListener('error', () => {
+  $('status').textContent = '圖片還沒載入，請檢查網路再重整。';
+});
+$('voice').onclick = listen;
+$('hint').onclick = () => {
+  stopListening();
+  const name = friends[index][1];
+  $('answer').textContent = name;
+  $('status').textContent = '跟著念：' + name;
+  speak(name);
+};
+$('confirm').onclick = capture;
+$('skip').onclick = advance;
+$('next').onclick = () => caught.size === friends.length ? showBook() : advance();
+$('bookButton').onclick = () => $('book').hidden ? showBook() : backToGame();
+$('back').onclick = backToGame;
+$('restart').onclick = () => {
+  caught.clear();
+  index = 0;
+  $('adult').hidden = false;
+  updateProgress();
+  showFriend();
+  backToGame();
+};
+updateProgress();
+showFriend();
+</script>
+</body>
+</html>

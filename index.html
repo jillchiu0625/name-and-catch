@@ -13,7 +13,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px;mar
 h1{margin:0;font-size:clamp(24px,7vw,34px);letter-spacing:-.045em}
 button{font:inherit;font-weight:750;color:inherit;cursor:pointer;touch-action:manipulation;min-height:44px}
 button:focus-visible,summary:focus-visible{outline:3px solid #83510f;outline-offset:3px}
-#bookButton,.secondary{border:1px solid #c4cabb;border-radius:14px;background:#fffdf5;padding:9px 13px}
+#music,#bookButton,.secondary{border:1px solid #c4cabb;border-radius:14px;background:#fffdf5;padding:9px 13px}
 #dots{display:grid;grid-template-columns:repeat(10,1fr);gap:5px;margin-bottom:12px}
 #dots span{background:#e0dfd1;height:7px;border-radius:9px}
 #dots .filled{background:#508463}
@@ -52,6 +52,7 @@ a{color:inherit}
 <main>
 <header><h1>叫名字，收朋友！</h1><button id="bookButton">圖鑑 <span id="count">0／10</span></button></header>
 <div id="dots" aria-hidden="true"></div>
+<button id="music" aria-pressed="false" style="margin-bottom:8px">♫ 開啟音樂</button>
 <section id="game" aria-label="認寶可夢">
   <div class="scene" id="scene">
     <h2 id="prompt">牠是誰？</h2>
@@ -105,12 +106,82 @@ function updateProgress() {
   $('count').textContent = caught.size + '／' + friends.length;
   dots.forEach((dot,i) => dot.classList.toggle('filled',i < caught.size));
 }
+// Original chiptune: melody and bass in MIDI note numbers; zero is a rest.
+const melody = [72,0,76,79,76,0,74,0,69,0,72,76,74,0,72,0,
+  74,0,77,81,79,77,76,0,71,74,0,77,76,74,72,0];
+const bass = [48,48,45,45,50,50,43,43];
+let audio;
+let volume;
+let beat = 0;
+let musicTimer;
+let musicOn = false;
+let speaking = false;
+let spokenLine;
+
+function tone(note, start, duration, level, type) {
+  if (!note) return;
+  const oscillator = audio.createOscillator();
+  const envelope = audio.createGain();
+  oscillator.type = type;
+  oscillator.frequency.value = 440 * 2 ** ((note - 69) / 12);
+  envelope.gain.setValueAtTime(0, start);
+  envelope.gain.linearRampToValueAtTime(level, start + .02);
+  envelope.gain.exponentialRampToValueAtTime(.001, start + duration);
+  oscillator.connect(envelope).connect(volume);
+  oscillator.start(start);
+  oscillator.stop(start + duration);
+}
+
+function playBeat() {
+  if (!musicOn || recognition || speaking || document.hidden || audio.state !== 'running') return;
+  const now = audio.currentTime;
+  tone(melody[beat], now, .16, .11, 'triangle');
+  if (beat % 4 === 0) tone(bass[beat / 4], now, .3, .08, 'sine');
+  beat = (beat + 1) % melody.length;
+}
+$('music').onclick = async () => {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) {
+    $('music').textContent = '此瀏覽器不支援音樂';
+    $('music').disabled = true;
+    return;
+  }
+  musicOn = !musicOn;
+  $('music').setAttribute('aria-pressed',musicOn);
+  $('music').textContent = musicOn ? '♫ 關閉音樂' : '♫ 開啟音樂';
+  clearInterval(musicTimer);
+  musicTimer = undefined;
+  if (!musicOn) {
+    volume.gain.value = 0;
+    return;
+  }
+  if (!audio) {
+    audio = new Audio();
+    volume = audio.createGain();
+    volume.connect(audio.destination);
+  }
+  volume.gain.value = .6;
+  if (audio.state !== 'running') await audio.resume().catch(() => {});
+  if (!musicOn || musicTimer) return;
+  playBeat();
+  musicTimer = setInterval(playBeat,175);
+};
+function stopVoice() {
+  spokenLine = null;
+  speaking = false;
+  window.speechSynthesis?.cancel();
+}
 function speak(name) {
   if (!('speechSynthesis' in window)) return;
-  speechSynthesis.cancel();
+  stopVoice();
   const utterance = new SpeechSynthesisUtterance(name);
   utterance.lang = 'zh-TW';
   utterance.rate = .8;
+  spokenLine = utterance;
+  speaking = true;
+  utterance.onend = utterance.onerror = () => {
+    if (spokenLine === utterance) speaking = false;
+  };
   speechSynthesis.speak(utterance);
 }
 function stopListening() {
@@ -122,7 +193,7 @@ function stopListening() {
 }
 function showFriend() {
   stopListening();
-  window.speechSynthesis?.cancel();
+  stopVoice();
   captured = false;
   $('scene').classList.remove('celebrate');
   $('portrait').src = imageUrl(friends[index][0]);
@@ -153,7 +224,7 @@ function capture() {
 }
 function listen() {
   if (!Recognition || captured || recognition) return;
-  window.speechSynthesis?.cancel();
+  stopVoice();
   const session = new Recognition();
   session.lang = 'zh-TW';
   session.maxAlternatives = 5;

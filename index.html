@@ -67,6 +67,14 @@ a{color:inherit}
 <header><h1>叫名字，收朋友！</h1><button id="bookButton">圖鑑 <span id="count">0／10</span></button></header>
 <div id="dots" aria-hidden="true"></div>
 <button id="music" aria-pressed="false" style="margin-bottom:8px">♫ 開啟音樂</button>
+<button id="challenge" class="secondary">⏱️ 30 秒挑戰</button>
+<p id="timeLeft" role="timer" hidden></p>
+<section id="roundResult" hidden>
+  <h2 id="roundScore" tabindex="-1"></h2>
+  <p id="roundSummary"></p>
+  <button id="retryChallenge" class="secondary">再挑戰一次</button>
+  <button id="practice" class="secondary">回到自由練習</button>
+</section>
 <section id="game" aria-label="認寶可夢">
   <div class="scene" id="scene">
     <h2 id="prompt">牠是誰？</h2>
@@ -116,6 +124,47 @@ const caught = new Set();
 let index = 0;
 let captured = false;
 let recognition;
+let deadline = 0;
+let roundTimer;
+function resetGame() {
+  caught.clear();
+  index = 0;
+  $('roundResult').hidden = $('book').hidden = true;
+  $('game').hidden = $('adult').hidden = false;
+  updateProgress();
+  showFriend();
+}
+function startChallenge() {
+  resetGame();
+  $('challenge').hidden = $('bookButton').hidden = true;
+  $('timeLeft').hidden = false;
+  deadline = performance.now() + 30000;
+  tick();
+  roundTimer = setInterval(tick,100);
+}
+function tick() {
+  if (!deadline) return;
+  const seconds = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+  $('timeLeft').textContent = '剩下 ' + seconds + ' 秒';
+  if (seconds === 0) finishChallenge();
+}
+function finishChallenge() {
+  clearInterval(roundTimer);
+  deadline = 0;
+  stopListening();
+  stopVoice();
+  $('game').hidden = $('timeLeft').hidden = true;
+  $('roundResult').hidden = false;
+  $('roundScore').textContent = caught.size * 10 + '／100 分';
+  $('roundSummary').textContent = '這一局收服了 ' + caught.size + ' 隻寶可夢！';
+  $('roundScore').focus();
+}
+$('challenge').onclick = $('retryChallenge').onclick = startChallenge;
+$('practice').onclick = () => {
+  resetGame();
+  $('challenge').hidden = $('bookButton').hidden = false;
+};
+document.addEventListener('visibilitychange',tick);
 const imageUrl = id => 'https://www.pokemon.com/static-assets/content-assets/cms2/img/pokedex/full/' + id + '.png';
 const normalize = text => text.toLowerCase().replace(/[\s\p{P}\p{S}]/gu,'');
 const dots = friends.map(() => $('dots').appendChild(document.createElement('span')));
@@ -224,7 +273,11 @@ function showFriend() {
   $('adult').open = !Recognition;
 }
 function capture() {
-  if (captured) return;
+  if (captured || !$('roundResult').hidden) return;
+  if (deadline && performance.now() >= deadline) {
+    finishChallenge();
+    return;
+  }
   stopListening();
   captured = true;
   caught.add(index);
@@ -234,7 +287,7 @@ function capture() {
   $('answer').textContent = friends[index][1];
   $('status').textContent = caught.size === friends.length ? '十位朋友都到齊了！' : '牠加入你的圖鑑了！';
   $('voice').hidden = $('hint').hidden = $('skip').hidden = $('adult').hidden = true;
-  $('next').textContent = caught.size === friends.length ? '看看我的圖鑑 ✦' : '下一隻 →';
+  $('next').textContent = caught.size < friends.length ? '下一隻 →' : deadline ? '看分數 ✦' : '看看我的圖鑑 ✦';
   $('next').hidden = false;
   $('next').focus({preventScroll:true});
   speak(friends[index][1]);
@@ -337,7 +390,11 @@ $('hint').onclick = () => {
 };
 $('confirm').onclick = capture;
 $('skip').onclick = advance;
-$('next').onclick = () => caught.size === friends.length ? showBook() : advance();
+$('next').onclick = () => {
+  if (caught.size < friends.length) advance();
+  else if (deadline) finishChallenge();
+  else showBook();
+};
 $('bookButton').onclick = () => $('book').hidden ? showBook() : backToGame();
 $('back').onclick = backToGame;
 $('restart').onclick = () => {

@@ -17,6 +17,8 @@ button:focus-visible,summary:focus-visible{outline:3px solid #83510f;outline-off
 #dots{display:grid;grid-template-columns:repeat(10,1fr);gap:5px;margin-bottom:12px}
 #dots span{background:#e0dfd1;height:7px;border-radius:9px}
 #dots .filled{background:#508463}
+#dots .skipped{background:#c59a55}
+#questionProgress{margin:0 0 7px;font-size:14px}
 .scene{position:relative;isolation:isolate;overflow:hidden;border-radius:25px;background:linear-gradient(#cdecf2 0 70%,#a6d394 70%);min-height:245px;text-align:center;padding:14px 12px 0}
 .scene:before,.scene:after{content:"";position:absolute;border-radius:50%;z-index:-1}
 .scene:before{width:77%;height:135px;bottom:-75px;left:-16%;background:#c1dfa0;box-shadow:260px -17px #82bc89}
@@ -65,6 +67,7 @@ a{color:inherit}
 <body>
 <main>
 <header><h1>叫名字，收朋友！</h1><button id="bookButton">圖鑑 <span id="count">0／10</span></button></header>
+<p id="questionProgress"></p>
 <div id="dots" aria-hidden="true"></div>
 <button id="music" aria-pressed="false" style="margin-bottom:8px">♫ 開啟音樂</button>
 <button id="challenge" class="secondary">⏱️ 30 秒挑戰</button>
@@ -121,6 +124,8 @@ const friends = [
 const $ = id => document.getElementById(id);
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const caught = new Set();
+const skipped = new Set();
+const answeredCount = () => caught.size + skipped.size;
 let index = 0;
 let captured = false;
 let recognition;
@@ -128,6 +133,7 @@ let deadline = 0;
 let roundTimer;
 function resetGame() {
   caught.clear();
+  skipped.clear();
   index = 0;
   $('roundResult').hidden = $('book').hidden = true;
   $('game').hidden = $('adult').hidden = false;
@@ -156,7 +162,7 @@ function finishChallenge() {
   $('game').hidden = $('timeLeft').hidden = true;
   $('roundResult').hidden = false;
   $('roundScore').textContent = caught.size * 10 + '／100 分';
-  $('roundSummary').textContent = '這一局收服了 ' + caught.size + ' 隻寶可夢！';
+  $('roundSummary').textContent = '這一局收服了 ' + caught.size + ' 隻寶可夢，跳過 ' + skipped.size + ' 題。';
   $('roundScore').focus();
 }
 $('challenge').onclick = $('retryChallenge').onclick = startChallenge;
@@ -170,7 +176,11 @@ const normalize = text => text.toLowerCase().replace(/[\s\p{P}\p{S}]/gu,'');
 const dots = friends.map(() => $('dots').appendChild(document.createElement('span')));
 function updateProgress() {
   $('count').textContent = caught.size + '／' + friends.length;
-  dots.forEach((dot,i) => dot.classList.toggle('filled',i < caught.size));
+  $('questionProgress').textContent = '已作答 ' + answeredCount() + '／' + friends.length + ' · 跳過 ' + skipped.size + ' 題';
+  dots.forEach((dot,i) => {
+    dot.classList.toggle('filled',i < caught.size);
+    dot.classList.toggle('skipped',i >= caught.size && i < answeredCount());
+  });
 }
 // Original chiptune: melody and bass in MIDI note numbers; zero is a rest.
 const melody = [72,0,76,79,76,0,74,0,69,0,72,76,74,0,72,0,
@@ -287,7 +297,7 @@ function capture() {
   $('answer').textContent = friends[index][1];
   $('status').textContent = caught.size === friends.length ? '十位朋友都到齊了！' : '牠加入你的圖鑑了！';
   $('voice').hidden = $('hint').hidden = $('skip').hidden = $('adult').hidden = true;
-  $('next').textContent = caught.size < friends.length ? '下一隻 →' : deadline ? '看分數 ✦' : '看看我的圖鑑 ✦';
+  $('next').textContent = answeredCount() < friends.length ? '下一隻 →' : deadline ? '看分數 ✦' : '看看我的圖鑑 ✦';
   $('next').hidden = false;
   $('next').focus({preventScroll:true});
   speak(friends[index][1]);
@@ -343,7 +353,7 @@ function listen() {
 function advance() {
   do {
     index = (index + 1) % friends.length;
-  } while (caught.has(index));
+  } while (caught.has(index) || skipped.has(index));
   $('adult').hidden = false;
   showFriend();
 }
@@ -351,8 +361,8 @@ function showBook() {
   stopListening();
   $('game').hidden = true;
   $('book').hidden = false;
-  $('back').hidden = caught.size === friends.length;
-  $('restart').hidden = caught.size !== friends.length;
+  $('back').hidden = answeredCount() === friends.length;
+  $('restart').hidden = answeredCount() !== friends.length;
   $('tiles').replaceChildren(...friends.map(([id,name],i) => {
     const tile = document.createElement('button');
     tile.className = 'tile';
@@ -367,7 +377,7 @@ function showBook() {
       const lock = document.createElement('span');
       lock.className = 'locked';
       lock.textContent = '☆';
-      tile.append(lock,'還沒遇到');
+      tile.append(lock,skipped.has(i) ? '這次跳過' : '還沒遇到');
       tile.disabled = true;
     }
     return tile;
@@ -397,24 +407,31 @@ function skipUnknown() {
     finishChallenge();
     return;
   }
-  if (caught.size < friends.length - 1) {
+  skipped.add(index);
+  updateProgress();
+  if (answeredCount() < friends.length) {
     advance();
     $('status').textContent = '沒關係，來看看下一隻！';
+  } else if (deadline) {
+    finishChallenge();
   } else {
-    stopListening();
-    $('status').textContent = '只剩這一隻了，可以按「聽名字」再試試。';
+    showBook();
   }
 }
 $('skip').onclick = skipUnknown;
 $('next').onclick = () => {
-  if (caught.size < friends.length) advance();
+  if (answeredCount() < friends.length) advance();
   else if (deadline) finishChallenge();
   else showBook();
 };
-$('bookButton').onclick = () => $('book').hidden ? showBook() : backToGame();
+$('bookButton').onclick = () => {
+  if ($('book').hidden) showBook();
+  else if (answeredCount() < friends.length) backToGame();
+};
 $('back').onclick = backToGame;
 $('restart').onclick = () => {
   caught.clear();
+  skipped.clear();
   index = 0;
   $('adult').hidden = false;
   updateProgress();

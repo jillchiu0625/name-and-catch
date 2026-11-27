@@ -88,7 +88,7 @@ a{color:inherit}
   <div class="actions">
     <button id="voice" class="primary">🎙️ 說名字</button>
     <button id="hint" class="secondary">🔊 聽名字</button>
-    <button id="skip" class="secondary">換一隻 ↪</button>
+    <button id="skip" class="secondary">不知道 ↪</button>
     <button id="next" class="primary" hidden>下一隻 →</button>
   </div>
   <details id="adult">
@@ -107,15 +107,15 @@ a{color:inherit}
 </main>
 <script>
 const friends = [
-  ['025','皮卡丘','匹卡丘','皮卡邱','pikachu'],
-  ['133','伊布','依布','伊步','eevee'],
+  ['025','皮卡丘','pikachu'],
+  ['133','伊布','eevee'],
   ['004','小火龍','小火龙','charmander'],
-  ['007','傑尼龜','杰尼龟','傑尼歸','squirtle'],
+  ['007','傑尼龜','杰尼龟','squirtle'],
   ['001','妙蛙種子','妙蛙种子','bulbasaur'],
-  ['039','胖丁','胖叮','jigglypuff'],
-  ['052','喵喵','貓喵','meowth'],
-  ['143','卡比獸','卡比兽','卡比受','snorlax'],
-  ['054','可達鴨','可达鸭','可達呀','psyduck'],
+  ['039','胖丁','jigglypuff'],
+  ['052','喵喵','meowth'],
+  ['143','卡比獸','卡比兽','snorlax'],
+  ['054','可達鴨','可达鸭','psyduck'],
   ['094','耿鬼','gengar']
 ];
 const $ = id => document.getElementById(id);
@@ -265,10 +265,10 @@ function showFriend() {
   $('portrait').src = imageUrl(friends[index][0]);
   $('prompt').textContent = '牠是誰？';
   $('answer').textContent = '';
-  $('status').textContent = Recognition ? '按麥克風，喊出牠的名字！' : '先說名字，請大人在下方幫忙確認。';
+  $('status').textContent = Recognition ? '按麥克風說名字，也可以說「不知道」。' : '先說名字，請大人在下方幫忙確認。';
   $('voice').hidden = !Recognition;
   $('hint').hidden = $('confirm').hidden = false;
-  $('skip').hidden = caught.size === friends.length - 1;
+  $('skip').hidden = false;
   $('next').hidden = true;
   $('adult').open = !Recognition;
 }
@@ -297,7 +297,7 @@ function listen() {
   stopVoice();
   const session = new Recognition();
   session.lang = 'zh-TW';
-  session.maxAlternatives = 5;
+  session.maxAlternatives = 1;
   session.onstart = () => {
     if (recognition !== session) return;
     $('voice').textContent = '👂 我在聽！';
@@ -306,8 +306,10 @@ function listen() {
   session.onresult = event => {
     if (recognition !== session) return;
     const names = friends[index].slice(1).map(normalize);
-    const heard = Array.from(event.results[event.resultIndex], result => normalize(result.transcript));
-    if (heard.some(text => names.some(name => text === name || ['這是','牠是','它是','我猜是'].some(prefix => text === prefix + name)))) {
+    const heard = normalize(event.results[event.resultIndex][0].transcript);
+    if (['不知道','我不知道','不曉得','我不曉得','不曉的','我不曉的','我不會','不會','不知道耶','我不知道耶'].includes(heard)) {
+      skipUnknown();
+    } else if (names.some(name => heard === name || ['這是','牠是','它是','我猜是'].some(prefix => heard === prefix + name))) {
       capture();
     } else {
       $('status').textContent = '再試一次，也可以先按「聽名字」。';
@@ -389,7 +391,21 @@ $('hint').onclick = () => {
   speak(name);
 };
 $('confirm').onclick = capture;
-$('skip').onclick = advance;
+function skipUnknown() {
+  if (captured || !$('roundResult').hidden) return;
+  if (deadline && performance.now() >= deadline) {
+    finishChallenge();
+    return;
+  }
+  if (caught.size < friends.length - 1) {
+    advance();
+    $('status').textContent = '沒關係，來看看下一隻！';
+  } else {
+    stopListening();
+    $('status').textContent = '只剩這一隻了，可以按「聽名字」再試試。';
+  }
+}
+$('skip').onclick = skipUnknown;
 $('next').onclick = () => {
   if (caught.size < friends.length) advance();
   else if (deadline) finishChallenge();
